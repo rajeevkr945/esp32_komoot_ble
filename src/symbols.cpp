@@ -1346,7 +1346,7 @@ const uint8_t ic_nav_roundabout_cw2_3[] PROGMEM = {
 
 const uint8_t not_defined[] PROGMEM = {};
 
-const uint8_t *nav_symbols[31] PROGMEM = {
+const uint8_t *nav_symbols[NAV_SYMBOL_COUNT] PROGMEM = {
 	//goto_start not defined yet
 	//two dimensional array is actually a one dimensional array of pointers
 	not_defined,

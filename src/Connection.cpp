@@ -7,12 +7,17 @@
  *  License: BSD 3-Clause
  *  Description: Functions for Bluetooth BLE communication.
  *
- *  Use ESP32 1.0.1-rc1 development release (choose in Library Manager)
- *  Replace BLE source code in /opt/eclipse/arduinoPlugin/packages/esp32/hardware/esp32/1.0.1-rc1/libraries/BLE/src
- *  by commit 11a0aa6 of ESP32_BLE_Arduino with git clone/ git checkout commithash
+ *  Originally built with ESP32 core 1.0.1-rc1 plus commit 11a0aa6 of
+ *  nkolban/ESP32_BLE_Arduino. The T-Display port uses the BLE library that
+ *  ships with the arduino-esp32 core pinned in platformio.ini; the old
+ *  commit is no longer needed (see README).
  */
 
 #include "Connection.h"
+
+#ifndef LOG_TAG
+#define LOG_TAG "Connection"	// used by ESP_LOGW below; old BLE headers defined it
+#endif
 
 BLEAddress *pServerAddress;
 BLEAdvertisedDevice* myDevice;
@@ -31,10 +36,12 @@ void notifyCallback(
   deviceTimeout=millis();
   //set update flag whenever there is new data available or more than 4s elapsed since last read instruction because komoot will disconnect
   //if no read after 5s -> if this is really the case, we should set to 3s, otherwise we might miss 5s!!
-  if(pData[0]!=pData_old[0] || pData[1]!=pData_old[1] || pData[2]!=pData_old[2] || pData[3]!=pData_old[3] || (millis()-startTime) >=3000){
+  //T-Display port: a notification shorter than 4 bytes used to be read past its end; it now always counts as new data
+  if(length<4 || pData[0]!=pData_old[0] || pData[1]!=pData_old[1] || pData[2]!=pData_old[2] || pData[3]!=pData_old[3] || (millis()-startTime) >=3000){
   _update=true;
   Serial.println("new data");
-  memcpy(pData_old, pData, 4);
+  memset(pData_old, 0, 4);
+  memcpy(pData_old, pData, length<4 ? length : 4);
   startTime=millis();
   //Serial.println("Data changed, Timer reseted!");
   }
@@ -79,7 +86,10 @@ bool connectToServer() {
 
     //descriptor obviously needs to be written first. Should be changed in future versions to happen
     //in registerForNotify function!
-    pRemoteCharacteristic->getDescriptor(BLEUUID((uint16_t)0x2902))->writeValue((uint8_t*)notificationOn, 2, true);
+    BLERemoteDescriptor* pCCCD = pRemoteCharacteristic->getDescriptor(BLEUUID((uint16_t)0x2902));
+    if (pCCCD != nullptr) { //T-Display port: was dereferenced without a check
+      pCCCD->writeValue((uint8_t*)notificationOn, 2, true);
+    }
     pRemoteCharacteristic->registerForNotify(notifyCallback);
     return true;
 }
@@ -90,7 +100,8 @@ void scan(){
   // have detected a new device.  Specify that we want active scanning and start the
   // scan to run for 5 seconds.
   BLEScan* pBLEScan = BLEDevice::getScan();
-  pBLEScan->setAdvertisedDeviceCallbacks(new MyAdvertisedDeviceCallbacks());
+  static MyAdvertisedDeviceCallbacks advertisedDeviceCallbacks; //T-Display port: was "new" on every scan (leak)
+  pBLEScan->setAdvertisedDeviceCallbacks(&advertisedDeviceCallbacks);
   pBLEScan->setInterval(1349);
   pBLEScan->setWindow(449);
   pBLEScan->setActiveScan(true);
@@ -140,7 +151,10 @@ bool reconnect(){
 
         //descriptor obviously needs to be written first. Should be changed in future versions to happen
         //in registerForNotify function!
-        pRemoteCharacteristic->getDescriptor(BLEUUID((uint16_t)0x2902))->writeValue((uint8_t*)notificationOn, 2, true);
+        BLERemoteDescriptor* pCCCD = pRemoteCharacteristic->getDescriptor(BLEUUID((uint16_t)0x2902));
+        if (pCCCD != nullptr) { //T-Display port: was dereferenced without a check
+          pCCCD->writeValue((uint8_t*)notificationOn, 2, true);
+        }
         pRemoteCharacteristic->registerForNotify(notifyCallback);
     }
     return true;
@@ -194,6 +208,9 @@ void MyAdvertisedDeviceCallbacks::onResult(BLEAdvertisedDevice advertisedDevice)
     //
     Serial.println("Found our device!");
     BLEDevice::getScan()->stop();
+    //T-Display port: NOT freeing the previous myDevice here. The scan can deliver a second
+    //result while loop() is already connecting with the first one; deleting it caused a
+    //use-after-free (corrupted address). The original small leak (one object per result) is kept.
     myDevice = new BLEAdvertisedDevice(advertisedDevice);
     //pServerAddress = new BLEAddress(advertisedDevice.getAddress());
     doConnect = true; //again directly calling function connect() here in callback is somehow not possible

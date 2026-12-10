@@ -7,6 +7,8 @@
  *  License: BSD 3-Clause
  *  Description: Main file of esp32_komoot_ble_dev Arduino ESP32 software.
  *  Project created in Eclipse Sloeber.
+ *  T-Display port (Dec 2026): PlatformIO build, LovyanGFX display, power
+ *  button on GPIO35.
  */
 
 #ifndef _esp32_komoot_ble_dev2_H_
@@ -15,11 +17,9 @@
 
 #include "Connection.h"
 #include "Display.h"
+#include "NavFormat.h"
+#include "Power.h"
 
-//We are already including them in Display class
-//#include <Wire.h>  // Only needed for Arduino 1.6.5 and earlier
-//#include "SSD1306Wire.h" // legacy include: `#include "SSD1306.h"
-
-void IRAM_ATTR isr();
+void onPowerButtonHeld();
 
 #endif /* _esp32_komoot_ble_dev2_H_ */

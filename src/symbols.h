@@ -13,8 +13,13 @@
 
 #include "Arduino.h"
 
-#define width 64
-#define height 64
+// Size of every bitmap below: 64x64 pixels, 1 bit per pixel, XBM layout
+// (rows of 8 bytes, least significant bit = leftmost pixel).
+// These were "#define width 64" / "#define height 64", which break any
+// library header that declares width()/height() (LovyanGFX does).
+#define NAV_SYMBOL_WIDTH 64
+#define NAV_SYMBOL_HEIGHT 64
+#define NAV_SYMBOL_COUNT 31	// entries in nav_symbols[], indexed by direction byte
 
 extern const uint8_t ic_nav_arrow_finish[] PROGMEM;
 extern const uint8_t ic_nav_arrow_fork_left[] PROGMEM;
@@ -46,6 +51,6 @@ extern const uint8_t ic_nav_roundabout_cw1_3[] PROGMEM;
 extern const uint8_t ic_nav_roundabout_cw2_2[] PROGMEM;
 extern const uint8_t ic_nav_roundabout_cw2_3[] PROGMEM;
 extern const uint8_t not_defined[] PROGMEM;
-extern const uint8_t *nav_symbols[] PROGMEM;
+extern const uint8_t *nav_symbols[NAV_SYMBOL_COUNT] PROGMEM;
 
 #endif /* _symbols_H_ */
