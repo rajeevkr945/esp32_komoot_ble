@@ -130,6 +130,60 @@ Bug fixes:
 9. **Byte decode:** distance bytes are read as `uint8_t`. This changes nothing on the ESP32, where `char` is unsigned, but the decode no longer depends on it.
 10. **API compatibility:** `readValue()` returns an Arduino `String` on core 3.x. It is binary-safe and NUL-terminated (checked in the core source), so the same byte offsets apply. `LOG_TAG` is defined locally because the new headers no longer provide it.
 
+## TurnRelay: Google Maps on the T-Display (Android)
+
+Google Maps has no BLE interface, so `android/` contains **TurnRelay**, a small Android app that reads the Google Maps navigation notification and serves it over **the same Komoot BLE protocol**. The firmware needs no change: it connects to TurnRelay exactly as it connects to the Komoot app.
+
+How it works:
+
+1. A `NotificationListenerService` reads the Maps notification (package `com.google.android.apps.maps`, category `navigation`): the title holds the distance ("150 m", "1.2 km"), the text holds the instruction or just the street, and the large icon (113 px) holds the turn arrow.
+2. **The direction comes from the arrow picture first.** The arrow is cropped, normalised to 32x32 and compared with reference shapes taken from real Maps arrows (`ArrowShapes.kt`). Maps often shows only a street name, or "Stay on NH 544" next to a left-turn arrow, so the text is only a fallback (English phrases such as "Turn left", "Take the 2nd exit"). An unknown arrow is learned only from an explicit maneuver text.
+3. A GATT server with the Komoot service and characteristic advertises while Maps navigates. Every change gets a new packet id, so the board reads at once; a 2 s keepalive notification keeps the link up. Roundabouts are drawn clockwise or counter-clockwise from the phone's network country.
+
+Build and install (Android Studio, or the command line with its JDK):
+
+```
+cd android
+JAVA_HOME=<android-studio>/jbr ./gradlew testDebugUnitTest installDebug
+```
+
+On the phone: open TurnRelay, allow **notification access**, **Nearby devices** (Bluetooth) and **no battery optimisation**. Disable Komoot's BLE Connect (or the Komoot app) while using TurnRelay: both advertise the same service and the board connects to whichever it sees first. The same can be done over adb:
+
+```
+adb shell pm grant dev.bikenav.turnrelay android.permission.BLUETOOTH_CONNECT
+adb shell pm grant dev.bikenav.turnrelay android.permission.BLUETOOTH_ADVERTISE
+adb shell cmd notification allow_listener dev.bikenav.turnrelay/dev.bikenav.turnrelay.MapsListener
+adb shell dumpsys deviceidle whitelist +dev.bikenav.turnrelay
+adb shell am start -n dev.bikenav.turnrelay/.MainActivity --es cmd demo   # demo route, no Maps needed (cmd stop ends it)
+```
+
+Logs: `adb logcat -s TurnRelay`. Every new arrow is saved with its text for adding references:
+
+```
+adb pull /sdcard/Android/data/dev.bikenav.turnrelay/files/arrows arrows
+python3 tools/arrow_masks.py arrows/<hash>.png=SLIGHT_LEFT   # paste the output into ArrowShapes.REFERENCES
+```
+
+Tested on 2026-12-15 with a Nothing Phone (3a) Pro (Android 16, Nothing OS 4.0), Google Maps 26.49 and the T-Display:
+
+- Demo route: arrows, umlauts and the distance countdown display correctly; reconnects after a drop to the same phone address within a second.
+- Live Google Maps navigation (two-wheeler mode): streets and directions arrive on the board; the direction is taken from the arrow.
+- 14 unit tests (parser, packet layout, arrow recognition at 56 to 150 px from real Maps icons) pass.
+
+Limits:
+
+- Reference arrows exist for left, right, straight, start, U-turn and destination. Slight/sharp turns, keep left/right, roundabouts, merges and ramps show "?" until learned from an explicit text or added as a reference.
+- Maps leaves the distance empty while standing still; distances on a real ride are not verified yet.
+- A new navigation gets a new phone address: the board first retries the old one (about 30 s), then rescans.
+- Not yet tested on long rides (Android killing the app in the background) or with Android 16 "Live Updates" for Maps, which changed the notification layout on some Pixel phones in 2025.
+- The text fallback understands English only.
+
+### PC tools
+
+- `tools/komoot_phone_sim.py`: emulates the Komoot app (BLE peripheral) on a Linux PC to test the firmware: `route`, `edge` (malformed packets) and `silence` (timeouts) scenarios. Needs `bless`: `python3 -m venv .venv-sim && .venv-sim/bin/pip install bless`.
+- `tools/fake_tdisplay.py`: emulates the board (BLE central) to test a phone app. BlueZ probes the phone's other GATT services and may try to pair with it, which can drop the link; the board itself never pairs.
+- `tools/arrow_masks.py`: turns labelled arrow PNGs into `ArrowShapes` references (needs Pillow).
+
 ## Test status
 
 Tested on 2026-12-10 with a T-Display (ESP32-D0WDQ6 V3, 4 MB flash) on USB power, no battery:
@@ -141,7 +195,7 @@ Tested on 2026-12-10 with a T-Display (ESP32-D0WDQ6 V3, 4 MB flash) on USB power
 - Automatic deep sleep after 200 s without a device works.
 - Distance formatting and packet parsing were checked on a PC against a transcription of the original code: all distances from 0 to 12000 m match except the 450 values affected by fix 2.
 
-**Komoot app: not yet tested end-to-end.** The protocol code is the original, so it should work with any app version that still uses the same service and characteristic UUIDs. The original was tested with the Komoot app of late 2018.
+**Komoot app:** tested in December 2026 with Komoot 2026.49.1 on a Nothing Phone (3a) Pro (Android 16): street, direction and distance arrived every 2 s. Two earlier attempts connected but hung while subscribing to notifications, until the link dropped after about 40 s; the cause is unknown (Komoot documents that Android phones need pairing for BLE Connect). A loop watchdog (`WATCHDOG_TIMEOUT_MS`, default 60 s) now restarts the board when `loop()` stalls, and goes to deep sleep after `WATCHDOG_MAX_RESTARTS` (3) restarts in a row; `env:tdisplay-wdtest` tests it. With TurnRelay (above) the board connects without this problem.
 
 Not verified yet:
 

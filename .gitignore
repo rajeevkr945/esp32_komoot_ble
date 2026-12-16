@@ -3,3 +3,4 @@
 # full flash dumps of your own boards (restore with esptool write-flash 0 <file>)
 firmware_backup/
 .venv-sim/
+__pycache__/
